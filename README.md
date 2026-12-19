@@ -8,7 +8,20 @@ See <https://www.monperrus.net/martin/provably-hardware-ssh-protection>
 
 ## Usage
 
-Client (enrollment, one touch):
+Client (enrollment, one touch), with exactly one authenticator plugged in:
+
+```sh
+hwssh keygen -O no-touch-required ~/.ssh/id_ed25519_sk
+```
+
+It writes the key, `id_ed25519_sk.chal` and `id_ed25519_sk.attest`, then verifies the attestation.
+It refuses when no authenticator or several are plugged, and names the device where ssh-keygen says
+only "authenticator": "Enter PIN for YubiKey 5C NFC (serial 20154023)" (the name and serial from
+`ykman` when installed, else the USB product name). The PIN goes through hwssh as ssh-keygen's
+askpass (`SSH_ASKPASS_REQUIRE=force`), which also refuses a PIN shorter than 4 characters rather than
+spend one of the authenticator's attempts on it. `-O` passes ssh-keygen options (`resident`,
+`user=NAME`, `verify-required`, ...); `--challenge FILE` uses a challenge issued by the server admin.
+By hand, the same without the device's name:
 
 ```sh
 hwssh challenge chal.bin
