@@ -1,4 +1,4 @@
-"""Command line: `hwssh challenge|verify|enroll|verify-registry|authorized-keys`.
+"""Command line: `hwssh keygen|challenge|verify|enroll|verify-registry|authorized-keys|mds-update`.
 
 Silent on success; errors on stderr with exit 1; `--json` for machine output.
 """
@@ -14,11 +14,14 @@ from typing import Any
 
 from cryptography import x509
 
-from hwssh import _mds, _registry
+from hwssh import _keygen, _mds, _registry
 from hwssh._attest import AttestationError, TrustStore, VerifiedKey, verify_attestation
 
 EPILOG = """\
-enrollment, on the client:
+enrollment, on the client (exactly one authenticator plugged; it is named in the PIN prompt):
+  hwssh keygen -O no-touch-required ~/.ssh/id_ed25519_sk
+      # writes the key, ~/.ssh/id_ed25519_sk.chal and ~/.ssh/id_ed25519_sk.attest, and verifies them
+  or by hand:
   hwssh challenge chal.bin          # or a challenge issued by the server admin
   ssh-keygen -t ed25519-sk -O no-touch-required \\
       -O challenge=chal.bin -O write-attestation=attest.bin -f ~/.ssh/id_ed25519_sk
@@ -62,6 +65,23 @@ def _record(v: VerifiedKey, **extra: Any) -> dict[str, Any]:
 
 def cmd_challenge(args: argparse.Namespace) -> int:
     Path(args.out).write_bytes(os.urandom(32))
+    return 0
+
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    out = Path(args.out).expanduser()
+    chal = Path(args.challenge).expanduser() if args.challenge else out.with_name(out.name + ".chal")
+    attest = out.with_name(out.name + ".attest")
+    if not args.challenge:
+        chal.write_bytes(os.urandom(32))
+    _keygen.keygen(out, chal, attest, args.type, args.option or [], args.comment)
+    v = verify_attestation(
+        out.with_name(out.name + ".pub").read_text(), attest.read_bytes(), chal.read_bytes(),
+        store=_store(args), require_uv=args.require_uv or "verify-required" in (args.option or []),
+        mds=_mds_of(args),
+    )
+    if args.json:
+        print(json.dumps(_record(v, pub=f"{out}.pub", attestation=str(attest), challenge=str(chal))))
     return 0
 
 
@@ -171,6 +191,22 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--json", action="store_true", help="machine-readable output")
     c.set_defaults(func=cmd_mds_update)
 
+    c = sub.add_parser(
+        "keygen", parents=[common],
+        help="make an attested key on the one plugged authenticator (named in the PIN prompt), "
+             "then verify it; writes OUT, OUT.pub, OUT.chal, OUT.attest",
+    )
+    c.add_argument("out", help="private key file (for a sk key: the key handle), as ssh-keygen -f")
+    c.add_argument("-t", "--type", default="ed25519-sk",
+                   choices=["ed25519-sk", "ecdsa-sk"], help="key type (default: %(default)s)")
+    c.add_argument("-O", dest="option", action="append", metavar="OPTION",
+                   help="ssh-keygen -O option, repeatable (resident, user=NAME, verify-required, "
+                        "no-touch-required, application=ssh:NAME)")
+    c.add_argument("-C", dest="comment", help="key comment")
+    c.add_argument("--challenge", metavar="FILE",
+                   help="a challenge issued by the server admin (default: a fresh OUT.chal)")
+    c.set_defaults(func=cmd_keygen)
+
     c = sub.add_parser("challenge", help="write a fresh 32-byte challenge file")
     c.add_argument("out")
     c.set_defaults(func=cmd_challenge)
@@ -207,10 +243,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    device = os.environ.get(_keygen.ASKPASS_ENV)
+    if device and len(argv) == 1:  # ssh-keygen calls us as its askpass, with its prompt
+        return _keygen.askpass(argv[0], device)
     args = build_parser().parse_args(argv)
     try:
         rc: int = args.func(args)
         return rc
+    except _keygen.KeygenError as e:
+        print(f"hwssh: {e}", file=sys.stderr)
+        return 1
     except AttestationError as e:
         if getattr(args, "json", False):
             print(json.dumps({"ok": False, "error": str(e)}))
