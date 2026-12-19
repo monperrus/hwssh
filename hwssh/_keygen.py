@@ -120,7 +120,9 @@ def keygen(out: Path, challenge: Path, attest: Path, key_type: str, options: lis
                ASKPASS_ENV: device}
         argv = ["ssh-keygen", "-t", key_type, "-O", f"challenge={challenge}",
                 "-O", f"write-attestation={attest}", *(a for o in options for a in ("-O", o)),
-                *(["-C", comment] if comment else []), "-f", str(out)]
+                *(["-C", comment] if comment else []),
+                # no passphrase: the file holds only the key handle, useless without the authenticator
+                "-N", "", "-f", str(out)]
         print(f"hwssh: making a {key_type} key on {device}", file=sys.stderr)
         proc = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert proc.stdout is not None and proc.stderr is not None

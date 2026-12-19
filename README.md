@@ -15,6 +15,8 @@ hwssh keygen -O no-touch-required ~/.ssh/id_ed25519_sk
 ```
 
 It writes the key, `id_ed25519_sk.chal` and `id_ed25519_sk.attest`, then verifies the attestation.
+The key file gets no passphrase: it holds only the key handle, which is useless without the
+authenticator (`ssh-keygen -K` regenerates it from a resident key).
 It refuses when no authenticator or several are plugged, and names the device where ssh-keygen says
 only "authenticator": "Enter PIN for YubiKey 5C NFC (serial 20154023)" (the name and serial from
 `ykman` when installed, else the USB product name). The PIN goes through hwssh as ssh-keygen's

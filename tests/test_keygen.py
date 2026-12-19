@@ -99,9 +99,9 @@ echo "Your identification has been saved in $out"
     assert f"You may need to touch your {DEVICE} to authorize key generation." in captured.out.splitlines()
     assert f"Enter PIN for {DEVICE}" in captured.err  # the askpass prompt, from the real askpass path
     assert (tmp_path / "pin-seen").read_text() == "123456\n"
-    assert (tmp_path / "argv").read_text().split() == [
+    assert (tmp_path / "argv").read_text().splitlines() == [
         "-t", "ed25519-sk", "-O", f"challenge={chal}", "-O", f"write-attestation={out}.attest",
-        "-O", "resident", "-O", "user=martin-sudo", "-C", "martin-sudo-yk", "-f", str(out)]
+        "-O", "resident", "-O", "user=martin-sudo", "-C", "martin-sudo-yk", "-N", "", "-f", str(out)]
     record = json.loads(captured.out.splitlines()[-1])
     assert record["pub"] == f"{out}.pub" and record["challenge"] == str(chal)
     assert sys.executable  # the askpass shim runs this interpreter
